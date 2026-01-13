@@ -25,13 +25,22 @@ client.on('error', (err) => {
 });
 
 // Line Webhook Endpoint
+// Line Webhook Endpoint
 app.post('/webhook', (req, res) => {
+    // Debug: Log everything
+    console.log('📨 Webhook received!');
+    // console.log(JSON.stringify(req.body, null, 2)); // Uncomment for full JSON log
+
     const events = req.body.events || [];
+
+    if (events.length === 0) {
+        console.log('⚠️ No events in webhook body. (Did you just click Verify?)');
+    }
 
     events.forEach(async (event) => {
         if (event.type === 'message' && event.message.type === 'text') {
             const text = event.message.text;
-            console.log(`📩 Received LINE message: ${text}`);
+            console.log(`📩 Received LINE message: "${text}"`);
 
             let statusToSend = null;
 
@@ -40,6 +49,8 @@ app.post('/webhook', (req, res) => {
                 statusToSend = 'WATER_CONFIRMED';
             } else if (text.includes('已吃藥') || text.includes('我已吃藥')) {
                 statusToSend = 'MEDICINE_CONFIRMED';
+            } else {
+                console.log(`ℹ️ Message ignored (no keywords): ${text}`);
             }
 
             // Publish to MQTT if matched
@@ -48,11 +59,12 @@ app.post('/webhook', (req, res) => {
                     status: statusToSend,
                     source: 'LINE',
                     timestamp: new Date().toLocaleTimeString('zh-TW', { hour12: false }),
-                    location: 'Home' // Default location
+                    location: 'Home',
+                    debug_msg: 'Bridge_Forwarded'
                 });
 
                 client.publish(MQTT_TOPIC, payload, { qos: 0 }, (err) => {
-                    if (err) console.error('❌ Publish error:', err);
+                    if (err) console.error('❌ MQTT Publish error:', err);
                     else console.log(`🚀 Published to MQTT [${MQTT_TOPIC}]: ${payload}`);
                 });
             }
@@ -60,6 +72,28 @@ app.post('/webhook', (req, res) => {
     });
 
     res.status(200).send('OK');
+});
+
+// Manual Test Endpoint (For Browser)
+app.get('/test', (req, res) => {
+    const payload = JSON.stringify({
+        status: 'WATER_CONFIRMED',
+        source: 'BRIDGE_TEST',
+        timestamp: new Date().toLocaleTimeString('zh-TW', { hour12: false }),
+        location: 'Cloud_Test'
+    });
+
+    client.publish(MQTT_TOPIC, payload, { qos: 0 }, (err) => {
+        if (err) return res.status(500).send(`Error: ${err}`);
+        console.log(`🧪 Test message published: ${payload}`);
+        res.send(`
+            <h1>Test Message Sent Successfully!</h1>
+            <p><strong>Action:</strong> Published <code>WATER_CONFIRMED</code> to MQTT.</p>
+            <p>Please check your Dashboard now. The progress bar should have increased.</p>
+            <hr>
+            <pre>${payload}</pre>
+        `);
+    });
 });
 
 // Start Server
